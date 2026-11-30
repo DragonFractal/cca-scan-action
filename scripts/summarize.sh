@@ -18,24 +18,43 @@ OUT="${1:?results file required}"
 RC="${2:-0}"
 LOG="${3:-}"
 
-# Credential values that must never reach an output or the summary. Names only here; the
-# values come from the environment the scan ran in. Values under 4 characters are skipped.
-MASK_VARS="${CCA_MASK_VARS:-CCA_API_KEY AZURE_SUBSCRIPTION_ID AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN}"
+# Credential values that must never reach an output or the summary: the values of the
+# variables named in mask-vars.sh, taken from the environment the scan ran in. Only exact
+# values are replaced (see mask-credentials.sh for the runner-side masking).
+# shellcheck source=scripts/mask-vars.sh
+. "$(dirname "$0")/mask-vars.sh"
 
-# stdin -> stdout: colour codes removed, each masked value replaced by ***. awk reads the
-# values through ENVIRON and uses index(), so special characters in a secret are safe.
+# stdin -> stdout: colour codes removed, each credential value replaced by ***. awk reads
+# the values through ENVIRON and uses index(), so special characters in a secret are safe.
+# Values are applied longest first, so a value that contains another one is masked whole.
+# Values under 4 characters are skipped.
 clean_and_mask() {
   sed -E "s/$(printf '\033')\[[0-9;]*[A-Za-z]//g" | MASK_VARS="$MASK_VARS" awk '
-    BEGIN { n = split(ENVIRON["MASK_VARS"], names, " ") }
+    BEGIN {
+      k = split(ENVIRON["MASK_VARS"], names, " "); n = 0
+      for (i = 1; i <= k; i++) {
+        v = ENVIRON[names[i]]
+        if (length(v) < 4) continue
+        j = ++n; vals[j] = v
+        while (j > 1 && length(vals[j - 1]) < length(vals[j])) {   # insertion sort, longest first
+          t = vals[j - 1]; vals[j - 1] = vals[j]; vals[j] = t; j--
+        }
+      }
+    }
     {
       for (i = 1; i <= n; i++) {
-        v = ENVIRON[names[i]]
-        if (length(v) >= 4) {
-          while ((p = index($0, v)) > 0) $0 = substr($0, 1, p - 1) "***" substr($0, p + length(v))
-        }
+        v = vals[i]
+        while ((p = index($0, v)) > 0) $0 = substr($0, 1, p - 1) "***" substr($0, p + length(v))
       }
       print
     }'
+}
+
+# A code fence longer than any run of backticks in the text on stdin (at least three),
+# so text from the CLI can never close the fence early.
+fence_for() { # <text>
+  printf '%s' "$1" | awk '{ while (match($0, /`+/)) { if (RLENGTH > m) m = RLENGTH; $0 = substr($0, RSTART + RLENGTH) } }
+    END { f = ""; for (i = 0; i < (m < 3 ? 3 : m + 1); i++) f = f "`"; print f }'
 }
 
 # The CLI's own diagnosis: its first Error:/Fix: lines, trimmed, at most four.
@@ -91,17 +110,20 @@ if [ "$SCAN_STATUS" = failed ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "The scan did not complete (provider: \`${PROVIDER:-aws}\`, image: \`dragonfractal/cca:${VERSION:-latest}\`, exit code $RC)."
     echo
     if [ -n "$SCAN_ERROR" ]; then
+      FENCE="$(fence_for "$SCAN_ERROR")"
       echo "**What the scan reported**"
       echo
-      echo '```'
+      echo "$FENCE"
       echo "$SCAN_ERROR"
-      echo '```'
+      echo "$FENCE"
     elif [ -n "$LOG" ] && [ -s "$LOG" ]; then
+      TAIL="$(clean_and_mask < "$LOG" | tail -n 8)"
+      FENCE="$(fence_for "$TAIL")"
       echo "**What the scan reported.** No \`Error:\` line in its output; the last lines were:"
       echo
-      echo '```'
-      clean_and_mask < "$LOG" | tail -n 8
-      echo '```'
+      echo "$FENCE"
+      echo "$TAIL"
+      echo "$FENCE"
     else
       echo "The scan output was not captured; see this step's log."
     fi

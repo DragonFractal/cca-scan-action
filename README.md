@@ -226,7 +226,7 @@ on the subscription.
 | `findings-count` | Number of findings detected. |
 | `total-savings` | Total potential monthly savings, in USD. |
 | `scan-status` | `ok` if the scan completed, `failed` if it could not run. |
-| `scan-error` | When the scan failed: the CLI's own `Error:` and `Fix:` lines (at most four), with credential values masked. Empty when the scan ran. |
+| `scan-error` | When the scan failed: the CLI's own `Error:` and `Fix:` lines (at most four), with exact credential values masked. Empty when the scan ran. |
 
 ## The PR comment
 
@@ -244,7 +244,7 @@ A scan that **can't run** — bad credentials, an unreachable service, a wrong i
 
 - prints a clear `::error::` annotation with the likely cause, followed by the first `Error:` line the CLI reported,
 - writes a **CCA scan failed** section to the job's step summary with the CLI's `Error:` and `Fix:` lines and what to do next,
-- exposes those lines as the `scan-error` output (credential values such as your API key and cloud credentials are masked),
+- exposes those lines as the `scan-error` output (exact values of your API key and cloud credentials are masked; the runner is also asked to mask them in the log),
 - posts a **⚠️ Scan Failed** PR comment instead of a `$0 / 0 findings` result,
 - sets `scan-status: failed`, and
 - **fails the action** so it can't pass silently.

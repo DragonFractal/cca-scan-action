@@ -133,6 +133,57 @@ assert_eq "no step summary on success" "$(wc -c < "$WORK/summary.md" | tr -d ' '
 assert_not_contains "scan_error empty on success" "$WORK/gh_output" "Error:"
 assert_contains "scan_error key present" "$WORK/gh_output" "scan_error<<"
 
+echo "== case: overlapping credential values are masked whole =="
+: > "$WORK/gh_output"
+CCA_API_KEY="ABCDEFGH" AWS_SECRET_ACCESS_KEY="ABCDEFGH-tail-SECRET99" \
+GITHUB_OUTPUT="$WORK/gh_output" GITHUB_STEP_SUMMARY="$WORK/summary.md" \
+  bash "$SCRIPTS/summarize.sh" "$WORK/does-not-exist.json" 1 "$FIX/scan-failure-overlap.log" > "$WORK/stdout" 2>&1 || true
+for f in gh_output summary.md stdout; do
+  assert_not_contains "no tail of the longer secret in $f" "$WORK/$f" "tail-SECRET99"
+  assert_not_contains "no shorter secret in $f"            "$WORK/$f" "ABCDEFGH"
+done
+assert_contains "overlap fully masked" "$WORK/gh_output" "bad creds *** used"
+
+echo "== case: backticks in CLI text cannot close the code fence =="
+summarize_with_log "$WORK/does-not-exist.json" 1 "$FIX/scan-failure-fence.log"
+# The longest backtick run in the text is 3, so the fence must be 4 backticks.
+assert_eq "fence lines in summary" "$(grep -c '^````$' "$WORK/summary.md")" "2"
+assert_eq "no bare 3-backtick fence line" "$(grep -c '^```$' "$WORK/summary.md" || true)" "0"
+
+echo "== case: % and CR in CLI text cannot inject workflow commands =="
+summarize_with_log "$WORK/does-not-exist.json" 1 "$FIX/scan-failure-percent.log"
+assert_contains "percent escaped in annotation" "$WORK/stdout" "100%25 done%250A::warning::injected"
+assert_eq "annotation is a single line" "$(grep -c '^::error' "$WORK/stdout")" "1"
+assert_eq "no carriage return in annotation" "$(grep '^::error' "$WORK/stdout" | tr -cd '\r' | wc -c | tr -d ' ')" "0"
+
+echo "== case: mask-credentials.sh registers values with the runner =="
+CCA_API_KEY="sample-key-ABCDEF123456" AZURE_TENANT_ID="abc" AWS_SESSION_TOKEN=$'line-one-token\nline-two-token' \
+  bash "$SCRIPTS/mask-credentials.sh" > "$WORK/masks"
+assert_contains "api key registered"      "$WORK/masks" "::add-mask::sample-key-ABCDEF123456"
+assert_contains "token line 1 registered" "$WORK/masks" "::add-mask::line-one-token"
+assert_contains "token line 2 registered" "$WORK/masks" "::add-mask::line-two-token"
+assert_not_contains "short value skipped" "$WORK/masks" "::add-mask::abc"
+
+echo "== case: the real Run CCA scan step keeps the container exit code through the pipe =="
+if command -v ruby >/dev/null 2>&1; then
+  mkdir -p "$WORK/bin" "$WORK/step"
+  printf '#!/bin/bash\nprintf "\\033[31mError:\\033[0m stub failure\\nFix: stub fix\\n" >&2\nexit 2\n' > "$WORK/bin/docker"
+  chmod +x "$WORK/bin/docker"
+  ruby -ryaml -e 'puts YAML.load_file(ARGV[0])["runs"]["steps"].find { |s| s["id"] == "scan" }["run"]' "$ROOT/action.yml" > "$WORK/step/run.sh"
+  : > "$WORK/gh_output"; : > "$WORK/summary.md"
+  ( cd "$WORK/step" && PATH="$WORK/bin:$PATH" RUNNER_TEMP="$WORK/step" GITHUB_ACTION_PATH="$ROOT" \
+      GITHUB_OUTPUT="$WORK/gh_output" GITHUB_STEP_SUMMARY="$WORK/summary.md" \
+      PROVIDER=aws VERSION=latest SERVICE_URL=x OUTPUT_FILE=r.json REGIONS='' \
+      bash "$WORK/step/run.sh" > "$WORK/stdout" 2>&1 ) || fail "step script exited nonzero"
+  assert_contains "exit code 2 reported"   "$WORK/stdout" "CCA exited 2"
+  assert_contains "scan_status failed"     "$WORK/gh_output" "scan_status=failed"
+  assert_contains "Fix line in output"     "$WORK/gh_output" "Fix: stub fix"
+  assert_contains "CLI output still in log" "$WORK/stdout" "stub failure"
+  assert_eq "scan log removed after the step" "$(find "$WORK/step" -name 'cca-scan-log.*' | wc -l | tr -d ' ')" "0"
+else
+  echo "  skip: ruby not installed"
+fi
+
 if [ "$FAILED" -ne 0 ]; then
   echo "TESTS FAILED"; exit 1
 fi
