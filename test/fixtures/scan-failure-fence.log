@@ -1,0 +1,3 @@
+Error: resource `a```b` rejected
+![x](https://example.invalid/p.png)
+Fix: rename it.
