@@ -35,3 +35,6 @@ jobs:
       # scheduled (comment-on-pr:false) runs. No cloud creds or scan required.
       - name: Run output tests
         run: bash test/summarize_test.sh
+
+      - name: Run region check tests
+        run: bash test/check_regions_test.sh
