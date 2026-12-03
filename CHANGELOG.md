@@ -6,10 +6,17 @@ All notable changes to this action are documented here. Versions follow
 ## [Unreleased]
 
 ### Changed
-- AWS scans cover one region per run for now. The action now fails before pulling the
-  image or scanning when `regions` holds more than one distinct AWS region, with an
-  error that says to run once per region; the README has a matrix example. Repeated
-  regions (`us-east-1,us-east-1`) count as one. Azure still takes several regions.
+- AWS scans of several regions: the action accepts them when the CLI in the image is 0.4.2 or newer, the
+  first release that scans each region with its own clients (before it, an AWS scan used
+  the first region's client for all of them). The action reads the version from
+  the pulled image (`--version`), so the default `latest` follows the release. For an older
+  CLI, including an older pinned `version`, the one-region check stays: more than one
+  distinct AWS region fails before the scan with an error naming the image's version and
+  the 0.4.2 cutoff, and saying to run once per region (the README has a matrix example). If
+  the version cannot be read, it fails the same way. One region, repeated regions
+  (`us-east-1,us-east-1`) and Azure are never checked. The check now runs after the image
+  is pulled, still before any cloud call. The version lookup runs the image with no network
+  (`--network none`) and is capped at 60 seconds; a timeout counts as an unreadable version.
 
 ### Added
 - A failed scan now shows the CLI's own `Error:` and `Fix:` lines in the job step
