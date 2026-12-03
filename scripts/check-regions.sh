@@ -43,9 +43,14 @@ done
 [ "${#distinct[@]}" -gt 1 ] || exit 0
 
 # Prints X.Y.Z (with a -suffix for a pre-release) from `<image> --version`, or nothing.
+# The run is capped at 60 seconds, so a wedged container cannot hold the job, and has no
+# network, because it only has to print its own version. A timeout or a failure prints
+# nothing, which the caller treats as an unreadable version.
 cli_version() {
-  local out
-  out="$(docker run --rm "$1" --version 2>/dev/null | head -n1)" || return 0
+  local out limit=()
+  # GNU timeout is on the Linux runners; where it is missing the run is simply not capped.
+  if command -v timeout >/dev/null 2>&1; then limit=(timeout 60); fi
+  out="$("${limit[@]+"${limit[@]}"}" docker run --rm --network none "$1" --version 2>/dev/null | head -n1)" || return 0
   if [[ "$out" =~ ([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?) ]]; then
     printf '%s' "${BASH_REMATCH[1]}"
   fi

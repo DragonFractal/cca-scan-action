@@ -15,7 +15,8 @@ All notable changes to this action are documented here. Versions follow
   the 0.4.2 cutoff, and saying to run once per region (the README has a matrix example). If
   the version cannot be read, it fails the same way. One region, repeated regions
   (`us-east-1,us-east-1`) and Azure are never checked. The check now runs after the image
-  is pulled, still before any cloud call.
+  is pulled, still before any cloud call. The version lookup runs the image with no network
+  (`--network none`) and is capped at 60 seconds; a timeout counts as an unreadable version.
 
 ### Added
 - A failed scan now shows the CLI's own `Error:` and `Fix:` lines in the job step

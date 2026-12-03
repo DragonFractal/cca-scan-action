@@ -20,6 +20,15 @@ printf '%s\n' "${FAKE_DOCKER_OUT-}"
 exit "${FAKE_DOCKER_RC:-0}"
 FAKE
 chmod +x "$WORK/bin/docker"
+cat > "$WORK/bin/timeout" <<'FAKE'
+#!/usr/bin/env bash
+# Records the limit it was given. FAKE_TIMEOUT_RC set means the command ran out of time.
+echo "timeout $1" >> "$FAKE_DOCKER_CALLS"
+limit="$1"; shift
+if [ -n "${FAKE_TIMEOUT_RC:-}" ]; then exit "$FAKE_TIMEOUT_RC"; fi
+exec "$@"
+FAKE
+chmod +x "$WORK/bin/timeout"
 export FAKE_DOCKER_CALLS="$WORK/calls"
 
 # check <provider> <regions> <what the image prints for --version> [rc] [image tag]
@@ -96,9 +105,28 @@ expect_refused "the image fails to run" aws "us-east-1,us-west-2" "" "could not 
 
 echo "which image is asked"
 check aws "us-east-1,us-west-2" "cca 0.4.2" 0 "" >/dev/null
-if grep -q -- "run --rm dragonfractal/cca:latest --version" "$FAKE_DOCKER_CALLS"; then pass "no version input means latest"; else fail "no version input means latest: $(cat "$FAKE_DOCKER_CALLS")"; fi
+if grep -q -- "run --rm --network none dragonfractal/cca:latest --version" "$FAKE_DOCKER_CALLS"; then pass "no version input means latest"; else fail "no version input means latest: $(cat "$FAKE_DOCKER_CALLS")"; fi
 check aws "us-east-1,us-west-2" "cca 0.4.2" 0 "v0.4.2" >/dev/null
-if grep -q -- "run --rm dragonfractal/cca:v0.4.2 --version" "$FAKE_DOCKER_CALLS"; then pass "an explicit tag is the image asked"; else fail "an explicit tag is the image asked: $(cat "$FAKE_DOCKER_CALLS")"; fi
+if grep -q -- "run --rm --network none dragonfractal/cca:v0.4.2 --version" "$FAKE_DOCKER_CALLS"; then pass "an explicit tag is the image asked"; else fail "an explicit tag is the image asked: $(cat "$FAKE_DOCKER_CALLS")"; fi
+echo "the version run is capped and has no network"
+check aws "us-east-1,us-west-2" "cca 0.4.2" 0 "" >/dev/null
+if grep -qx "timeout 60" "$FAKE_DOCKER_CALLS"; then pass "the run is capped at 60 seconds"; else fail "the run is capped at 60 seconds: $(cat "$FAKE_DOCKER_CALLS")"; fi
+if grep -q -- "run --rm --network none dragonfractal/cca:latest --version" "$FAKE_DOCKER_CALLS"; then pass "the run has no network"; else fail "the run has no network: $(cat "$FAKE_DOCKER_CALLS")"; fi
+# A run that times out (124) reads as an unreadable version: refused, not waved through.
+r="$(PATH="$WORK/bin:$PATH" PROVIDER=aws REGIONS="us-east-1,us-west-2" VERSION="" FAKE_DOCKER_OUT="cca 0.4.2" FAKE_TIMEOUT_RC=124 bash "$ROOT/scripts/check-regions.sh" 2>&1)" && rc=0 || rc=$?
+if [ "$rc" != 0 ] && [[ "$r" == *"could not be read"* ]]; then pass "a timed-out run is refused as unreadable"; else fail "a timed-out run is refused as unreadable: rc=$rc $r"; fi
+# Without a timeout command (macOS runners) the run still works, uncapped. A PATH holding only
+# what the script needs, so the answer does not depend on what this machine has.
+NOTIMEOUT="$WORK/bin-no-timeout"; mkdir -p "$NOTIMEOUT"
+cp "$WORK/bin/docker" "$NOTIMEOUT/docker"
+for tool in tr head bash; do ln -sf "$(command -v "$tool")" "$NOTIMEOUT/$tool"; done
+: > "$FAKE_DOCKER_CALLS"
+rc=0
+r="$(PATH="$NOTIMEOUT" PROVIDER=aws REGIONS="us-east-1,us-west-2" VERSION="" FAKE_DOCKER_OUT="cca 0.4.2" "$(command -v bash)" "$ROOT/scripts/check-regions.sh" 2>&1)" || rc=$?
+if [ "$rc" = 0 ] && grep -q "run --rm --network none" "$FAKE_DOCKER_CALLS" && ! grep -q "^timeout" "$FAKE_DOCKER_CALLS"; then
+  pass "no timeout command: the run still works, uncapped"
+else fail "no timeout command: rc=$rc $r $(cat "$FAKE_DOCKER_CALLS")"; fi
+
 # The tag is not what decides: a moving tag that points at an old image is refused.
 expect_refused "latest that is still 0.4.1" aws "us-east-1,us-west-2" "cca 0.4.1" "dragonfractal/cca:latest is CLI 0.4.1" 0 "latest"
 expect_refused "a tag that says 0.4.2 but reports 0.4.1 is judged by the image" aws "us-east-1,us-west-2" "cca 0.4.1" "is CLI 0.4.1" 0 "v0.4.2"
