@@ -5,6 +5,12 @@ All notable changes to this action are documented here. Versions follow
 
 ## [Unreleased]
 
+### Changed
+- AWS scans cover one region per run for now. The action now fails before pulling the
+  image or scanning when `regions` holds more than one distinct AWS region, with an
+  error that says to run once per region; the README has a matrix example. Repeated
+  regions (`us-east-1,us-east-1`) count as one. Azure still takes several regions.
+
 ### Added
 - A failed scan now shows the CLI's own `Error:` and `Fix:` lines in the job step
   summary, in the `::error::` annotation, and in a new `scan-error` output. Credential

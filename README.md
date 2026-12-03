@@ -140,14 +140,14 @@ jobs:
           comment-on-pr: 'false'
 ```
 
-### Scan specific regions and use outputs
+### Scan a specific region and use outputs
 
 ```yaml
 - uses: dragonfractal/cca-scan-action@v1
   id: cca
   with:
     api-key: ${{ secrets.CCA_API_KEY }}
-    regions: us-east-1,us-west-2
+    regions: us-west-2
 
 - name: Show results
   run: |
@@ -155,6 +155,35 @@ jobs:
     echo "Savings:  \$${{ steps.cca.outputs.total-savings }}/mo"
     echo "Status:   ${{ steps.cca.outputs.scan-status }}"
 ```
+
+### Scan several AWS regions
+
+AWS scans cover **one region per run for now**. Passing more than one region to an AWS scan fails
+before anything is scanned, with an error that says so. To cover several regions, run the action once
+per region. A matrix does that, and gives each region its own results file:
+
+```yaml
+jobs:
+  cca:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        region: [us-east-1, us-west-2, eu-west-1]
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ matrix.region }}
+      - uses: dragonfractal/cca-scan-action@v1
+        with:
+          api-key: ${{ secrets.CCA_API_KEY }}
+          regions: ${{ matrix.region }}
+          output-file: cca-${{ matrix.region }}.json
+          comment-on-pr: 'false'
+```
+
+Azure takes several comma-separated locations in one run.
 
 ### Scan Azure instead of AWS
 
@@ -211,7 +240,7 @@ on the subscription.
 |-------|----------|---------|-------------|
 | `api-key` | **Yes** | — | Your CCA API key ([get one](https://cca.dragonfractal.com)). |
 | `provider` | No | `aws` | Cloud provider to scan (`aws`, `azure`). |
-| `regions` | No | `us-east-1` | Comma-separated regions, e.g. `us-east-1,us-west-2`. Only these are scanned. If you leave it empty the scan covers `us-east-1` only, not all regions. |
+| `regions` | No | `us-east-1` | The region to scan, e.g. `us-west-2`. **AWS scans cover one region per run for now**: more than one fails before anything is scanned, so use a matrix to cover several (see above). Azure takes comma-separated locations. If you leave it empty the scan covers `us-east-1` only, not all regions. |
 | `service-url` | No | `https://cca.dragonfractal.com` | CCA service endpoint. |
 | `version` | No | `latest` | CCA container image tag. |
 | `output-file` | No | `cca-scan-results.json` | Path for the JSON results file. |
