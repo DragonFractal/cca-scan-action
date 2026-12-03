@@ -158,9 +158,22 @@ jobs:
 
 ### Scan several AWS regions
 
-AWS scans cover **one region per run for now**. Passing more than one region to an AWS scan fails
-before anything is scanned, with an error that says so. To cover several regions, run the action once
-per region. A matrix does that, and gives each region its own results file:
+With **CLI 0.4.2 or newer** one run scans every region you list, each with its own clients:
+
+```yaml
+- uses: dragonfractal/cca-scan-action@v1
+  with:
+    api-key: ${{ secrets.CCA_API_KEY }}
+    regions: us-east-1,us-west-2,eu-west-1
+```
+
+The action runs the CLI in the image it pulls, and `version` defaults to `latest`, so a default
+run uses 0.4.2 or newer once that release is published. Before it, and with an older pinned
+`version`, AWS scans cover **one region per run**: the action reads the CLI version from the image
+and, when more than one distinct region is given to an older one, fails before anything is
+scanned with an error that names the version and says to run once per region. If the version
+cannot be read, it fails the same way. A matrix does that, and gives each region its own results
+file:
 
 ```yaml
 jobs:
@@ -183,7 +196,7 @@ jobs:
           comment-on-pr: 'false'
 ```
 
-Azure takes several comma-separated locations in one run.
+Azure takes several comma-separated locations in one run, with any CLI version.
 
 ### Scan Azure instead of AWS
 
@@ -240,7 +253,7 @@ on the subscription.
 |-------|----------|---------|-------------|
 | `api-key` | **Yes** | — | Your CCA API key ([get one](https://cca.dragonfractal.com)). |
 | `provider` | No | `aws` | Cloud provider to scan (`aws`, `azure`). |
-| `regions` | No | `us-east-1` | The region to scan, e.g. `us-west-2`. **AWS scans cover one region per run for now**: more than one fails before anything is scanned, so use a matrix to cover several (see above). Azure takes comma-separated locations. If you leave it empty the scan covers `us-east-1` only, not all regions. |
+| `regions` | No | `us-east-1` | The region(s) to scan, comma-separated, e.g. `us-west-2` or `us-east-1,us-west-2`. **Several AWS regions need CLI 0.4.2 or newer**; with an older CLI more than one fails before anything is scanned, so use a matrix to cover several (see above). Azure takes comma-separated locations. If you leave it empty the scan covers `us-east-1` only, not all regions. |
 | `service-url` | No | `https://cca.dragonfractal.com` | CCA service endpoint. |
 | `version` | No | `latest` | CCA container image tag. |
 | `output-file` | No | `cca-scan-results.json` | Path for the JSON results file. |
@@ -291,7 +304,7 @@ Prefer a visible warning over a hard failure? Set `fail-on-scan-error: 'false'` 
 
 The action is a lightweight composite wrapper. On each run it:
 
-1. Pulls the CCA container image (`dragonfractal/cca:<version>`).
+1. Pulls the CCA container image (`dragonfractal/cca:<version>`) and, for an AWS scan of several regions, checks that its CLI is 0.4.2 or newer.
 2. Runs a scan against your cloud account, using the AWS credentials already present in the job environment. Your API key is passed via the `CCA_API_KEY` environment variable — never on the command line.
 3. Parses the JSON results to produce the action outputs, the PR comment, and the optional failure threshold.
 

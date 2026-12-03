@@ -14,7 +14,7 @@ inputs:
     required: false
     default: 'aws'
   regions:
-    description: 'Region to scan. AWS scans cover one region per run for now (more than one fails before anything is scanned): use a matrix to cover several. Azure takes comma-separated locations. Default: us-east-1'
+    description: 'Region(s) to scan, comma-separated. Several AWS regions need CLI 0.4.2 or newer; with an older CLI more than one fails before anything is scanned (run once per region, e.g. a matrix). Default: us-east-1'
     required: false
     default: ''
   service-url:
@@ -59,19 +59,21 @@ outputs:
 runs:
   using: 'composite'
   steps:
-    # Before anything is pulled or scanned: AWS covers one region per run for now.
-    - name: Check regions
-      shell: bash
-      env:
-        PROVIDER: ${{ inputs.provider }}
-        REGIONS: ${{ inputs.regions }}
-      run: bash "$GITHUB_ACTION_PATH/scripts/check-regions.sh"
-
     - name: Pull CCA image
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
       run: docker pull "dragonfractal/cca:$VERSION"
+
+    # Before any cloud call: several AWS regions need CLI 0.4.2 or newer. Which CLI runs is
+    # read from the pulled image, because `version` defaults to the moving tag `latest`.
+    - name: Check regions
+      shell: bash
+      env:
+        PROVIDER: ${{ inputs.provider }}
+        REGIONS: ${{ inputs.regions }}
+        VERSION: ${{ inputs.version }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/check-regions.sh"
 
     - name: Run CCA scan
       id: scan
