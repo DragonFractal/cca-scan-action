@@ -11,6 +11,12 @@ set -euo pipefail
 PROVIDER="$(printf '%s' "${PROVIDER:-aws}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
 [ "$PROVIDER" = "aws" ] || exit 0
 
+# A YAML block input (`regions: |` with one region per line) arrives as lines, and `read`
+# below stops at the first of them, so turn line breaks into commas first.
+REGIONS="${REGIONS:-}"
+REGIONS="${REGIONS//$'\r'/}"
+REGIONS="${REGIONS//$'\n'/,}"
+
 distinct=()
 IFS=',' read -r -a given <<< "${REGIONS:-}"
 for r in "${given[@]+"${given[@]}"}"; do

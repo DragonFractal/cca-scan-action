@@ -31,6 +31,12 @@ expect_refused "two regions" aws "us-east-1,us-west-2" "AWS scans cover one regi
 expect_refused "names them" aws "us-east-1,us-west-2,eu-west-1" "us-east-1, us-west-2, eu-west-1"
 expect_refused "says to run once per region" aws "us-east-1,us-west-2" "once per region"
 expect_refused "provider in capitals" AWS "us-east-1,us-west-2" "one region per run"
+expect_refused "a block input with one region per line" aws $'us-east-1\nus-west-2' "us-east-1, us-west-2"
+expect_refused "a block input with Windows line endings" aws $'us-east-1\r\nus-west-2\r\n' "us-east-1, us-west-2"
+expect_refused "a block input with a blank line and a comma list" aws $'us-east-1\n\nus-west-2,eu-west-1' "us-east-1, us-west-2, eu-west-1"
+expect_ok "a block input with one region and a trailing newline" aws $'us-east-1\n'
+expect_ok "a block input repeating one region" aws $'us-east-1\nus-east-1'
+expect_ok "Azure takes a block of several" azure $'eastus\nwestus'
 expect_ok "Azure keeps several regions" azure "eastus,westus"
 expect_ok "Azure with none" azure ""
 
